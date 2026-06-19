@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Colliding Blocks – Drei Blöcke (ohne Wand)</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --panel: #1a1d28;
+    --border: #2a2f3e;
+    --text: #e6e8ef;
+    --muted: #9aa0b4;
+    --bA: #4f8cff;   /* Block A (links)  */
+    --bB: #ff9f43;   /* Block B (mitte)  */
+    --bC: #c66bff;   /* Block C (rechts) */
+    --accent: #5eead4;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 18px;
+    gap: 16px;
+  }
+  h1 { font-size: 20px; font-weight: 600; margin: 0; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 4px; max-width: 640px; text-align: center; }
+  .wrap { width: 100%; max-width: 960px; }
+  .stage {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    position: relative;
+  }
+  canvas { display: block; width: 100%; height: 420px; }
+  .counter {
+    position: absolute; top: 14px; left: 18px;
+    font-variant-numeric: tabular-nums;
+  }
+  .counter .label { font-size: 12px; color: var(--muted); letter-spacing: .05em; text-transform: uppercase; }
+  .counter .value { font-size: 40px; font-weight: 700; line-height: 1; }
+  .counter .meta { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+  .counter .meta b { color: var(--text); font-weight: 600; }
+  .status {
+    position: absolute; top: 14px; right: 18px;
+    font-size: 12px; color: var(--accent); font-weight: 600;
+  }
+
+  .controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 16px 28px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    width: 100%;
+    max-width: 960px;
+  }
+  .col { display: flex; flex-direction: column; gap: 14px; }
+  .col h2 { font-size: 13px; margin: 0 0 2px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+  .ctrl { display: flex; flex-direction: column; gap: 6px; }
+  .ctrl label { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+  .ctrl label b { color: var(--text); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+
+  .buttons { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding-top: 12px; border-top: 1px dashed var(--border); }
+  button {
+    background: var(--accent); color: #06231f; border: none;
+    padding: 9px 18px; border-radius: 8px; font-weight: 600; font-size: 14px; cursor: pointer;
+  }
+  button.secondary { background: #2a2f3e; color: var(--text); }
+  button:active { transform: translateY(1px); }
+  .spacer { flex: 1; }
+  .speed { display: flex; flex-direction: column; gap: 6px; min-width: 200px; }
+  @media (max-width: 720px) { .controls { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+  <div class="wrap" style="text-align:center;">
+    <h1>Colliding Blocks · Drei Blöcke</h1>
+    <div class="sub">Wie das klassische Puzzle – aber die feste Wand ist durch einen dritten,
+    frei beweglichen Block ersetzt. Es kollidieren nur Nachbarn (A↔B und B↔C). Gesamtimpuls
+    und kinetische Energie bleiben erhalten; die Anzahl der Stöße ist stets endlich.</div>
+  </div>
+
+  <div class="wrap stage">
+    <canvas id="cv"></canvas>
+    <div class="counter">
+      <div class="label">Kollisionen</div>
+      <div class="value" id="count">0</div>
+      <div class="meta">
+        Impuls&nbsp;<b id="mom">0</b><br>
+        Energie&nbsp;<b id="energy">0</b>
+      </div>
+    </div>
+    <div class="status" id="status"></div>
+  </div>
+
+  <div class="controls">
+    <div class="col">
+      <h2><span class="dot" style="background:var(--bA)"></span>Block A (links)</h2>
+      <div class="ctrl">
+        <label>Masse <b id="mAv">100</b></label>
+        <input type="range" id="mA" min="1" max="100" step="1" value="100" />
+      </div>
+      <div class="ctrl">
+        <label>Startgeschwindigkeit <b id="vAv">0.0</b></label>
+        <input type="range" id="vA" min="-6" max="6" step="0.5" value="0" />
+      </div>
+    </div>
+
+    <div class="col">
+      <h2><span class="dot" style="background:var(--bB)"></span>Block B (Mitte)</h2>
+      <div class="ctrl">
+        <label>Masse <b id="mBv">1</b></label>
+        <input type="range" id="mB" min="1" max="100" step="1" value="1" />
+      </div>
+      <div class="ctrl">
+        <label>Startgeschwindigkeit <b id="vBv">0.0</b></label>
+        <input type="range" id="vB" min="-6" max="6" step="0.5" value="0" />
+      </div>
+    </div>
+
+    <div class="col">
+      <h2><span class="dot" style="background:var(--bC)"></span>Block C (rechts)</h2>
+      <div class="ctrl">
+        <label>Masse <b id="mCv">60</b></label>
+        <input type="range" id="mC" min="1" max="100" step="1" value="60" />
+      </div>
+      <div class="ctrl">
+        <label>Startgeschwindigkeit <b id="vCv">-3.0</b></label>
+        <input type="range" id="vC" min="-6" max="6" step="0.5" value="-3" />
+      </div>
+    </div>
+
+    <div class="buttons">
+      <button id="play">Start</button>
+      <button id="reset" class="secondary">Zurücksetzen</button>
+      <div class="spacer"></div>
+      <div class="speed">
+        <label style="font-size:12px;color:var(--muted);display:flex;justify-content:space-between;">
+          Animationstempo <b id="spv" style="color:var(--text)">1.00×</b></label>
+        <input type="range" id="sp" min="0.05" max="3" step="0.05" value="1" />
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  "use strict";
+
+  const cv = document.getElementById("cv");
+  const ctx = cv.getContext("2d");
+
+  // ---------- Blöcke: 0 = A (links), 1 = B (Mitte), 2 = C (rechts) ----------
+  // Reihenfolge auf der Linie bleibt erhalten -> es stoßen nur Nachbarpaare.
+  const N = 3;
+  const COLORS = ["--bA", "--bB", "--bC"];
+  const NAMES  = ["A", "B", "C"];
+
+  const m = new Array(N);   // Massen
+  const v = new Array(N);   // Geschwindigkeiten
+  const x = new Array(N);   // linke Kanten (Welt) zum Ereigniszeitpunkt t
+  const w = new Array(N);   // visuelle Breiten (kein Einfluss auf die Zählung)
+
+  let t, simTime;           // Ereigniszeit / Animationszeit
+  let doneSimTime;          // Zeitpunkt der letzten Kollision
+  let count, done, running;
+
+  // visuelle Breite eines Blocks (rein optisch, skaliert leicht mit der Masse)
+  function blockWidth(mass) { return 0.45 + 0.16 * Math.log10(mass); }
+  function blockHeight(mass) { return Math.max(48, Math.min(180, 56 + 20 * Math.log10(mass))); }
+
+  function readControls() {
+    m[0] = +document.getElementById("mA").value;
+    m[1] = +document.getElementById("mB").value;
+    m[2] = +document.getElementById("mC").value;
+    v[0] = +document.getElementById("vA").value;
+    v[1] = +document.getElementById("vB").value;
+    v[2] = +document.getElementById("vC").value;
+  }
+
+  function resetSim() {
+    readControls();
+    for (let i = 0; i < N; i++) w[i] = blockWidth(m[i]);
+    // Anfangslayout: links beginnen, mit Lücken dazwischen
+    const GAP = 3.0;
+    x[0] = 1.0;
+    x[1] = x[0] + w[0] + GAP;
+    x[2] = x[1] + w[1] + GAP;
+    t = 0;
+    simTime = 0;
+    count = 0;
+    done = false;
+    doneSimTime = 0;
+    // Kamera direkt passend setzen (kein Einschwingen beim Reset)
+    fitCamera(true);
+    updateReadouts();
+  }
+
+  // Zeit bis zum nächsten Stoß eines Nachbarpaars. null = kein Stoß mehr möglich.
+  function nextEvent() {
+    let best = null;
+    for (let i = 0; i < N - 1; i++) {
+      const j = i + 1;                       // j liegt rechts von i
+      const gap = x[j] - (x[i] + w[i]);
+      const closing = v[i] - v[j];           // > 0  => Lücke schrumpft
+      if (closing > 1e-12) {
+        const dt = gap / closing;
+        if (!best || dt < best.dt) best = { dt, i, j };
+      }
+    }
+    return best;
+  }
+
+  // Elastischer 1D-Stoß zwischen Block i und j
+  function applyCollision(i, j) {
+    const mi = m[i], mj = m[j], vi = v[i], vj = v[j];
+    v[i] = ((mi - mj) * vi + 2 * mj * vj) / (mi + mj);
+    v[j] = ((mj - mi) * vj + 2 * mi * vi) / (mi + mj);
+  }
+
+  // Verarbeitet alle Ereignisse bis targetTime (exakt, frame-unabhängig)
+  function advanceTo(targetTime) {
+    let guard = 0;
+    while (!done) {
+      const ev = nextEvent();
+      if (!ev) { done = true; break; }
+      const evTime = t + ev.dt;
+      if (evTime > targetTime) break;
+      for (let k = 0; k < N; k++) x[k] += v[k] * ev.dt;
+      t = evTime;
+      applyCollision(ev.i, ev.j);
+      count++;
+      if (++guard > 50_000_000) { done = true; break; } // Sicherheitsnetz
+    }
+  }
+
+  // ---------- Anzeige ----------
+  function fmt(n) { return n.toLocaleString("de-DE"); }
+
+  function totalMomentum() { let p = 0; for (let i = 0; i < N; i++) p += m[i] * v[i]; return p; }
+  function totalEnergy()   { let e = 0; for (let i = 0; i < N; i++) e += 0.5 * m[i] * v[i] * v[i]; return e; }
+
+  function updateReadouts() {
+    document.getElementById("count").textContent = fmt(count);
+    document.getElementById("mom").textContent = totalMomentum().toLocaleString("de-DE", { maximumFractionDigits: 1 });
+    document.getElementById("energy").textContent = totalEnergy().toLocaleString("de-DE", { maximumFractionDigits: 1 });
+  }
+
+  // ---------- Kamera (fasst alle Blöcke ein – sie können nach beiden Seiten wegfliegen) ----------
+  let curScale = 60, curViewLeft = 0;
+  const PAD = 1.5;            // Weltrand links/rechts
+  const MIN_SCALE = 6;        // weiter rauszoomen geht nicht (Blöcke ganz weit auseinander)
+  const MAX_SCALE = 110;      // näher ranzoomen geht nicht (Blöcke ganz nah beieinander)
+
+  function renderPositions() {
+    const dt = simTime - t;
+    const r = new Array(N);
+    for (let i = 0; i < N; i++) r[i] = x[i] + v[i] * dt;
+    return r;
+  }
+
+  function fitCamera(snap) {
+    const r = renderPositions();
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < N; i++) { lo = Math.min(lo, r[i]); hi = Math.max(hi, r[i] + w[i]); }
+    const span = Math.max(hi - lo + 2 * PAD, 1e-6);
+    const W = cv.clientWidth;
+    let targetScale = W / span;
+    targetScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, targetScale));
+    // horizontal zentrieren
+    const worldCenter = (lo + hi) / 2;
+    const targetViewLeft = worldCenter - (W / targetScale) / 2;
+    if (snap) { curScale = targetScale; curViewLeft = targetViewLeft; }
+    else {
+      curScale += (targetScale - curScale) * 0.10;
+      curViewLeft += (targetViewLeft - curViewLeft) * 0.12;
+    }
+  }
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const w0 = cv.clientWidth, h0 = cv.clientHeight;
+    cv.width = Math.round(w0 * dpr);
+    cv.height = Math.round(h0 * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function render() {
+    fitCamera(false);
+    const r = renderPositions();
+
+    const W = cv.clientWidth, H = cv.clientHeight;
+    const toPx = (xx) => (xx - curViewLeft) * curScale;
+    const groundY = H - 46;
+
+    ctx.clearRect(0, 0, W, H);
+
+    // Boden
+    ctx.strokeStyle = "#39405a";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, groundY);
+    ctx.lineTo(W, groundY);
+    ctx.stroke();
+
+    // Blöcke
+    for (let i = 0; i < N; i++) {
+      drawBlock(toPx(r[i]), w[i] * curScale, blockHeight(m[i]), groundY,
+        getComputedStyle(document.documentElement).getPropertyValue(COLORS[i]),
+        NAMES[i], v[i]);
+    }
+  }
+
+  function drawBlock(px, wPx, hPx, groundY, color, name, vel) {
+    wPx = Math.max(10, wPx);
+    const top = groundY - hPx;
+    ctx.fillStyle = color.trim();
+    ctx.fillRect(px, top, wPx, hPx);
+    ctx.fillStyle = "rgba(0,0,0,0.6)";
+    ctx.font = "600 13px -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(name, px + wPx / 2, top + hPx / 2 - 2);
+    ctx.font = "11px -apple-system, sans-serif";
+    ctx.fillText("v=" + vel.toFixed(2), px + wPx / 2, top + hPx / 2 + 14);
+  }
+
+  // ---------- Animationsschleife ----------
+  let last = 0;
+  function loop(ts) {
+    if (!last) last = ts;
+    const realDt = Math.min(0.05, (ts - last) / 1000);
+    last = ts;
+
+    if (running) {
+      const speed = +document.getElementById("sp").value;
+      simTime += realDt * speed;
+      if (!done) {
+        advanceTo(simTime);
+        updateReadouts();
+        if (done) { doneSimTime = simTime; document.getElementById("status").textContent = "fertig – keine Stöße mehr"; }
+      }
+      // Nach der letzten Kollision noch kurz weiterlaufen lassen, dann anhalten
+      if (done && simTime - doneSimTime > 2.5) {
+        running = false;
+        document.getElementById("play").textContent = "Start";
+      }
+    }
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // ---------- UI ----------
+  function bindSlider(id, valId, fmtFn) {
+    const el = document.getElementById(id);
+    const out = document.getElementById(valId);
+    const upd = () => { out.textContent = fmtFn(+el.value); };
+    el.addEventListener("input", () => {
+      upd();
+      if (!running) resetSim();
+    });
+    upd();
+  }
+  bindSlider("mA", "mAv", v => v);
+  bindSlider("mB", "mBv", v => v);
+  bindSlider("mC", "mCv", v => v);
+  bindSlider("vA", "vAv", v => v.toFixed(1));
+  bindSlider("vB", "vBv", v => v.toFixed(1));
+  bindSlider("vC", "vCv", v => v.toFixed(1));
+  bindSlider("sp", "spv", v => v.toFixed(2) + "×");
+
+  document.getElementById("play").addEventListener("click", () => {
+    if (done) resetSim();
+    running = !running;
+    document.getElementById("play").textContent = running ? "Pause" : "Start";
+    document.getElementById("status").textContent = "";
+    last = 0;
+  });
+  document.getElementById("reset").addEventListener("click", () => {
+    running = false;
+    document.getElementById("play").textContent = "Start";
+    document.getElementById("status").textContent = "";
+    resetSim();
+  });
+
+  window.addEventListener("resize", () => { resize(); fitCamera(true); });
+
+  // ---------- Start ----------
+  resize();
+  resetSim();
+  running = false;
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

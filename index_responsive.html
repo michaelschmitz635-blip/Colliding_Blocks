@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Colliding Blocks – π aus Kollisionen</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --panel: #1a1d28;
+    --border: #2a2f3e;
+    --text: #e6e8ef;
+    --muted: #9aa0b4;
+    --b1: #4f8cff;   /* großer Block */
+    --b2: #ff9f43;   /* kleiner Block */
+    --accent: #5eead4;
+  }
+  * { box-sizing: border-box; }
+  html, body { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    /* Safe-Area für Notch/abgerundete Ecken */
+    padding: max(18px, env(safe-area-inset-top))
+             max(18px, env(safe-area-inset-right))
+             max(18px, env(safe-area-inset-bottom))
+             max(18px, env(safe-area-inset-left));
+    gap: 16px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Auf Touch-Geräten Doppeltipp-Zoom-Verzögerung vermeiden */
+  body.touch { touch-action: manipulation; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: -8px; }
+  .wrap { width: 100%; max-width: 960px; }
+  .stage {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    position: relative;
+  }
+  /* Canvas-Höhe passt sich an die Viewport-Höhe an (mit sinnvollen Grenzen) */
+  canvas { display: block; width: 100%; height: clamp(280px, 48vh, 460px); touch-action: none; }
+  .counter {
+    position: absolute; top: 14px; left: 18px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .counter .label { font-size: 12px; color: var(--muted); letter-spacing: .05em; text-transform: uppercase; }
+  .counter .value { font-size: 40px; font-weight: 700; line-height: 1; }
+  .counter .pi { font-size: 13px; color: var(--accent); margin-top: 4px; min-height: 16px; }
+
+  .controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 28px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    width: 100%;
+    max-width: 960px;
+  }
+  .ctrl { display: flex; flex-direction: column; gap: 6px; }
+  .ctrl label { font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; }
+  .ctrl label b { color: var(--text); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .ctrl.disabled { opacity: .4; pointer-events: none; }
+
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .buttons { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  button {
+    background: var(--accent); color: #06231f; border: none;
+    padding: 9px 18px; border-radius: 8px; font-weight: 600; font-size: 14px; cursor: pointer;
+  }
+  button.secondary { background: #2a2f3e; color: var(--text); }
+  button:active { transform: translateY(1px); }
+  .pimode { grid-column: 1 / -1; display: flex; flex-direction: row; align-items: center; gap: 28px; flex-wrap: wrap; padding-top: 12px; border-top: 1px dashed var(--border); }
+  .pimode input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
+  .pimode .hint { font-size: 12px; color: var(--muted); }
+
+  /* ---------- Touch-Geräte: größere Bedienelemente ---------- */
+  body.touch input[type=range] {
+    -webkit-appearance: none; appearance: none;
+    height: 8px; border-radius: 6px; background: #2a2f3e; margin: 14px 0; padding: 0;
+  }
+  body.touch input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 30px; height: 30px; border-radius: 50%;
+    background: var(--accent); border: 3px solid #06231f; cursor: pointer;
+  }
+  body.touch input[type=range]::-moz-range-thumb {
+    width: 30px; height: 30px; border-radius: 50%;
+    background: var(--accent); border: 3px solid #06231f; cursor: pointer;
+  }
+  body.touch .pimode input[type=checkbox] { width: 22px; height: 22px; }
+  body.touch button { padding: 13px 20px; font-size: 16px; }
+
+  /* ---------- Handy / schmale Bildschirme ---------- */
+  @media (max-width: 620px) {
+    body { gap: 12px; }
+    h1 { font-size: 18px; }
+    canvas { height: clamp(240px, 40vh, 360px); }
+    .controls { grid-template-columns: 1fr; padding: 14px; gap: 16px; }
+    .counter .value { font-size: 32px; }
+    .counter .label { font-size: 11px; }
+    .pimode { gap: 14px; }
+    .buttons button { flex: 1 1 auto; }
+  }
+
+  /* ---------- Handy im Querformat: niedrige Höhe ausnutzen ---------- */
+  @media (max-height: 480px) and (orientation: landscape) {
+    body { padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left)); gap: 8px; }
+    h1 { font-size: 16px; }
+    canvas { height: clamp(180px, 56vh, 320px); }
+    .controls { padding: 12px; gap: 10px 22px; }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap" style="text-align:center;">
+    <h1>Colliding Blocks</h1>
+  </div>
+
+  <div class="wrap stage">
+    <canvas id="cv"></canvas>
+    <div class="counter">
+      <div class="label">Kollisionen</div>
+      <div class="value" id="count">0</div>
+      <div class="pi" id="pi"></div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="ctrl" id="ctrl-m1">
+      <label>Masse Block 1 (groß) <b id="m1v">1</b></label>
+      <input type="range" id="m1" min="1" max="100" step="1" value="1" />
+    </div>
+    <div class="ctrl" id="ctrl-m2">
+      <label>Masse Block 2 (klein) <b id="m2v">1</b></label>
+      <input type="range" id="m2" min="1" max="100" step="1" value="1" />
+    </div>
+    <div class="ctrl">
+      <label>Animationstempo <b id="spv">1.0×</b></label>
+      <input type="range" id="sp" min="0.05" max="3" step="0.05" value="1" />
+    </div>
+    <div class="pimode">
+      <div class="row">
+        <input type="checkbox" id="pimode" />
+        <label for="pimode" style="cursor:pointer;">Große Massenverhältnisse</label>
+      </div>
+      <div class="ctrl" id="ctrl-d" style="opacity:.4; pointer-events:none; width:100%; max-width:320px;">
+        <label style="display:block;">Massenverhältnis 100<sup><b id="dv">2</b></sup> : 1</label>
+        <input type="range" id="d" min="0" max="5" step="1" value="2" />
+      </div>
+    </div>
+
+    <div class="buttons">
+      <button id="play">Start</button>
+      <button id="reset" class="secondary">Zurücksetzen</button>
+    </div>
+  </div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---------- Geräteerkennung ----------
+  // Erkennt Eingabeart (Touch vs. Maus), Handy vs. Tablet und die Pixeldichte,
+  // und setzt entsprechende Klassen am <body>, an denen das CSS anknüpft.
+  const ua = navigator.userAgent;
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  const isTouch = coarse || ("ontouchstart" in window) || navigator.maxTouchPoints > 0;
+  // iPadOS meldet sich seit Safari 13 als "Macintosh" – über maxTouchPoints erkennbar.
+  const isIPad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const isPhone = /Android.*Mobile|iPhone|iPod/.test(ua) ||
+                  (isTouch && !isIPad && Math.min(screen.width, screen.height) < 600);
+  const isTablet = isIPad || (/Android/.test(ua) && !/Mobile/.test(ua)) ||
+                   (isTouch && !isPhone);
+
+  const body = document.body;
+  body.classList.toggle("touch", isTouch);
+  body.classList.toggle("mobile", isPhone);
+  body.classList.toggle("tablet", isTablet && !isPhone);
+
+  // Auf Mobilgeräten die Renderauflösung deckeln (Performance & Akku).
+  const MAX_DPR = isPhone ? 2 : (isTablet ? 2.5 : 3);
+
+  const cv = document.getElementById("cv");
+  const ctx = cv.getContext("2d");
+
+  // ---------- Simulationszustand ----------
+  // Block 2 (klein) liegt zwischen Wand (x=0) und Block 1 (groß).
+  const W2 = 0.6, W1 = 1.0;          // Weltbreiten (rein visuell, ohne Einfluss auf Zählung)
+  const X2_0 = 2.0, GAP0 = 4.0;      // Startposition / Anfangsabstand
+
+  let m1, m2, v1, v2;                // Massen, Geschwindigkeiten
+  let x1, x2;                        // linke Kanten (Welt) zum Zeitpunkt t
+  let t, simTime;                    // Ereigniszeit / Animationszeit
+  let doneSimTime;                   // Zeitpunkt der letzten Kollision
+  let count, done, running;
+
+  function readControls() {
+    const piOn = document.getElementById("pimode").checked;
+    if (piOn) {
+      const d = +document.getElementById("d").value;
+      m1 = Math.pow(100, d);
+      m2 = 1;
+      v1 = -2;
+      v2 = 0;
+    } else {
+      m1 = +document.getElementById("m1").value;
+      m2 = +document.getElementById("m2").value;
+      v1 = -3;   // Block 1 startet nach links Richtung Wand
+      v2 = 0;    // Block 2 ruht
+    }
+  }
+
+  function resetSim() {
+    readControls();
+    x2 = X2_0;
+    x1 = X2_0 + W2 + GAP0;
+    t = 0;
+    simTime = 0;
+    count = 0;
+    done = false;
+    doneSimTime = 0;
+    updateReadouts();
+  }
+
+  // Zeit bis zum nächsten Stoß + Typ. Infinity = kein Stoß mehr möglich.
+  function nextEvent() {
+    let tWall = Infinity;
+    if (v2 < 0) tWall = -x2 / v2;          // Block 2 erreicht die Wand bei x2 = 0
+
+    let tBB = Infinity;
+    const gap = x1 - (x2 + W2);
+    const rel = v1 - v2;                   // Änderungsrate des Abstands
+    if (rel < 0) tBB = gap / (-rel);       // Blöcke nähern sich an
+
+    if (tWall === Infinity && tBB === Infinity) return null;
+    if (tWall <= tBB) return { dt: tWall, type: "wall" };
+    return { dt: tBB, type: "bb" };
+  }
+
+  function applyEvent(type) {
+    if (type === "wall") {
+      v2 = -v2;                            // Block 2 prallt von der Wand ab
+    } else {
+      // Elastischer Stoß 1D
+      const nv1 = ((m1 - m2) * v1 + 2 * m2 * v2) / (m1 + m2);
+      const nv2 = ((m2 - m1) * v2 + 2 * m1 * v1) / (m1 + m2);
+      v1 = nv1; v2 = nv2;
+    }
+  }
+
+  // Verarbeitet alle Ereignisse bis simTime (exakte Zählung, frame-unabhängig)
+  function advanceTo(targetTime) {
+    let guard = 0;
+    while (!done) {
+      const ev = nextEvent();
+      if (!ev) { done = true; break; }
+      const evTime = t + ev.dt;
+      if (evTime > targetTime) break;
+      x1 += v1 * ev.dt;
+      x2 += v2 * ev.dt;
+      t = evTime;
+      applyEvent(ev.type);
+      count++;
+      if (++guard > 50_000_000) { done = true; break; } // Sicherheitsnetz
+    }
+  }
+
+  // ---------- Anzeige ----------
+  const piDigits = "31415926535";
+  function expectedPi() {
+    // Nur sinnvoll, wenn m2=1 und m1=100^d
+    if (m2 !== 1) return null;
+    const ratio = m1 / m2;
+    const d = Math.round(Math.log(ratio) / Math.log(100));
+    if (Math.abs(Math.pow(100, d) - ratio) > 1e-6) return null;
+    return piDigits.slice(0, d + 1);
+  }
+
+  function fmt(n) { return n.toLocaleString("de-DE"); }
+
+  function updateReadouts() {
+    document.getElementById("count").textContent = fmt(count);
+  }
+
+  // ---------- Rendering ----------
+  let curScale = 60, curViewLeft = -1;
+  const PAD = 1.5;       // Weltrand
+  const VIEW_SPAN = 16;  // feste sichtbare Weltbreite: Block 1 fährt am Ende rechts raus
+
+  function blockHeight(m) {
+    return Math.max(50, Math.min(180, 60 + 18 * Math.log10(m)));
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+    const w = cv.clientWidth, h = cv.clientHeight;
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function render() {
+    // Render-Positionen: freie Bewegung von t bis simTime
+    const dt = simTime - t;
+    const rx1 = x1 + v1 * dt;
+    const rx2 = x2 + v2 * dt;
+
+    const W = cv.clientWidth, H = cv.clientHeight;
+    const targetScale = W / VIEW_SPAN;
+    const targetViewLeft = -PAD;
+    // sanftes Nachführen
+    curScale += (targetScale - curScale) * 0.12;
+    curViewLeft += (targetViewLeft - curViewLeft) * 0.2;
+
+    const toPx = (x) => (x - curViewLeft) * curScale;
+    const groundY = H - Math.max(34, Math.round(H * 0.11));
+
+    ctx.clearRect(0, 0, W, H);
+
+    // Boden
+    ctx.strokeStyle = "#39405a";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, groundY);
+    ctx.lineTo(W, groundY);
+    ctx.stroke();
+
+    // Wand bei x = 0 (Höhe an Canvas angepasst, damit sie nicht oben abgeschnitten wirkt)
+    const wallX = toPx(0);
+    const wallH = Math.min(230, groundY - 6);
+    ctx.fillStyle = "#586079";
+    ctx.fillRect(wallX - 10, groundY - wallH, 10, wallH);
+
+    // Block 2 (klein)
+    drawBlock(toPx(rx2), W2 * curScale, blockHeight(m2), groundY,
+              getComputedStyle(document.documentElement).getPropertyValue("--b2"),
+              "m₂", v2);
+    // Block 1 (groß)
+    drawBlock(toPx(rx1), W1 * curScale, blockHeight(m1), groundY,
+              getComputedStyle(document.documentElement).getPropertyValue("--b1"),
+              "m₁", v1);
+  }
+
+  function drawBlock(px, wPx, hPx, groundY, color, name, vel) {
+    wPx = Math.max(8, wPx);
+    const top = groundY - hPx;
+    ctx.fillStyle = color.trim();
+    ctx.fillRect(px, top, wPx, hPx);
+    // Beschriftung nur zeichnen, wenn der Block breit genug ist; Schrift skaliert mit.
+    const fs = Math.max(8, Math.min(13, wPx * 0.42));
+    if (wPx >= 22) {
+      ctx.fillStyle = "rgba(0,0,0,0.55)";
+      ctx.textAlign = "center";
+      ctx.font = "600 " + fs + "px -apple-system, sans-serif";
+      ctx.fillText(name, px + wPx / 2, top + hPx / 2 - 2);
+      ctx.font = (fs - 2) + "px -apple-system, sans-serif";
+      ctx.fillText("v=" + vel.toFixed(2), px + wPx / 2, top + hPx / 2 + fs);
+    }
+  }
+
+  // ---------- Animationsschleife ----------
+  let last = 0;
+  function loop(ts) {
+    if (!last) last = ts;
+    const realDt = Math.min(0.05, (ts - last) / 1000); // s, gedeckelt
+    last = ts;
+
+    if (running) {
+      const speed = +document.getElementById("sp").value;
+      simTime += realDt * speed;
+      if (!done) {
+        advanceTo(simTime);
+        updateReadouts();
+        if (done) doneSimTime = simTime;   // gerade fertig geworden
+      }
+      // Nach der letzten Kollision weiterlaufen lassen, bis Block 1 rechts draußen ist
+      if (done) {
+        const rx1 = x1 + v1 * (simTime - t);
+        const offRight = (rx1 - curViewLeft) * curScale > cv.clientWidth + 60;
+        const timedOut = simTime - doneSimTime > 12;   // Sicherheits-Stop (z. B. wenn v1 ≈ 0)
+        if (offRight || timedOut) {
+          running = false;
+          document.getElementById("play").textContent = "Start";
+        }
+      }
+    }
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // ---------- UI-Verdrahtung ----------
+  function bindSlider(id, valId, fmtFn) {
+    const el = document.getElementById(id);
+    const out = document.getElementById(valId);
+    const upd = () => { out.textContent = fmtFn(+el.value); };
+    el.addEventListener("input", () => {
+      upd();
+      if (!running) { resetSim(); }
+    });
+    upd();
+  }
+  bindSlider("m1", "m1v", v => v);
+  bindSlider("m2", "m2v", v => v);
+  bindSlider("sp", "spv", v => v.toFixed(2) + "×");
+  bindSlider("d", "dv", v => v);
+
+  function syncPiMode() {
+    const on = document.getElementById("pimode").checked;
+    document.getElementById("ctrl-d").style.opacity = on ? "1" : ".4";
+    document.getElementById("ctrl-d").style.pointerEvents = on ? "auto" : "none";
+    for (const id of ["ctrl-m1", "ctrl-m2"]) {
+      document.getElementById(id).classList.toggle("disabled", on);
+    }
+    resetSim();
+  }
+  document.getElementById("pimode").addEventListener("change", syncPiMode);
+  document.getElementById("d").addEventListener("input", () => {
+    if (document.getElementById("pimode").checked) syncPiMode();
+  });
+
+  document.getElementById("play").addEventListener("click", () => {
+    if (done) resetSim();
+    running = !running;
+    document.getElementById("play").textContent = running ? "Pause" : "Start";
+    last = 0;
+  });
+  document.getElementById("reset").addEventListener("click", () => {
+    running = false;
+    document.getElementById("play").textContent = "Start";
+    resetSim();
+  });
+
+  // Auf Größen- UND Orientierungswechsel reagieren (Tablet/Handy drehen).
+  let resizeTimer = 0;
+  function handleResize() {
+    clearTimeout(resizeTimer);
+    // Kurz warten, bis das Layout (CSS-Höhe) nach dem Dreh feststeht.
+    resizeTimer = setTimeout(resize, 80);
+  }
+  window.addEventListener("resize", handleResize);
+  window.addEventListener("orientationchange", handleResize);
+
+  // ---------- Start ----------
+  resize();
+  resetSim();
+  running = false;
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
